@@ -28,7 +28,7 @@ trennen, Stack starten, Health-Check und Zugangsdaten sichern.
 Ohne Rückfragen (Automation):
 
 ```bash
-bash -c "$(wget --no-cache --no-cookies --header="Cache-Control: no-cache" -qLO - https://raw.githubusercontent.com/HatchetMan111/HabenBuchhaltungServer/main/install/haben.sh)" --yes --id 114
+bash -c "$(wget --no-cache --no-cookies --header="Cache-Control: no-cache" -qLO - https://raw.githubusercontent.com/HatchetMan111/HabenBuchhaltungServer/main/install/haben.sh)" --yes
 ```
 
 Mit Domain (HTTPS über mitgelieferten Caddy, Let's Encrypt):
@@ -221,7 +221,9 @@ Der Installer legt bei Installation/Update eine Kopie von sich unter
 funktionieren (auch wenn der ursprüngliche One-Liner aus der Shell-History
 nicht mehr da ist). Ein bereits vorhandener Container mit derselben ID wird
 **nie überschrieben**: bei erneutem Installationsaufruf bietet der Installer
-das Update an.
+das Update an. Bricht eine Installation vorzeitig ab (z. B. SSH-Verbindung weg),
+erkennt der Installer den unvollständigen Container und setzt die Installation
+fort, statt ihn anzufassen oder zu überschreiben.
 
 Hinweis: Da `compose.yml` die Image-Tags `:latest` nutzt, holt `--update` den
 aktuellen Stand der Images. Für reproduzierbare Versionen `TAG=vx.y.z` setzen

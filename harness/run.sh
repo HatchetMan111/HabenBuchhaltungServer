@@ -745,6 +745,32 @@ assert_out "existiert bereits"
 assert_out "Update abgeschlossen"
 assert_no_calls "pct create 132"
 
+t "Unvollständige Installation fortsetzen (kein pct create)"
+reset_state
+mkdir -p "$HS/templates"
+touch "$HS/templates/debian-13-standard_13.6-1_amd64.tar.zst"
+HARNESS_STATE="$HS" "$MK/mock-pct" create 140 local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst \
+    --hostname haben --cores 2 --memory 4096 --rootfs local-lvm:20 --password x >/dev/null 2>&1
+: > "$HS/calls.log"
+run_installer "resume" --yes --id 140
+assert_out "unvollständig"
+assert_out "Setze unvollständige Installation"
+assert_out "Haben – Installation abgeschlossen"
+assert_no_calls "pct create 140"
+assert_fcontains "$MK/opt/haben/.env" "HABEN_PUBLIC_URL=http://10.120.5.42:8797"
+assert_file "$MK/root/haben-zugaenge.txt"
+
+t "Fremder Container mit gleicher ID wird nicht angefasst"
+reset_state
+mkdir -p "$HS/templates"
+touch "$HS/templates/debian-13-standard_13.6-1_amd64.tar.zst"
+HARNESS_STATE="$HS" "$MK/mock-pct" create 141 local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst \
+    --hostname fremd --cores 2 --memory 4096 --rootfs local-lvm:20 --password x >/dev/null 2>&1
+: > "$HS/calls.log"
+EXPECT_EXIT=1 run_installer "fremd" --yes --id 141
+assert_out "gehört nicht zu Haben"
+assert_no_calls "pct destroy 141"
+
 # ── 11. Status ─────────────────────────────────────────────────────────────
 t "Status nach Installation"
 reset_state

@@ -894,7 +894,9 @@ cd ${APP_DIR}
 dc() { docker compose -f compose.yml -f compose.override.yml "\$@"; }
 exists=\$(dc exec -T db psql -U haben -d haben -tAc "SELECT 1 FROM pg_roles WHERE rolname='haben_app'" | tr -d '[:space:]' || true)
 if [[ "\$exists" == "1" ]]; then
-    echo "Rolle haben_app existiert bereits."
+    dc exec -T db psql -U haben -d haben -v ON_ERROR_STOP=1 \\
+        -c "ALTER ROLE haben_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '\${app_pw}';"
+    echo "Rolle haben_app existiert bereits (Passwort abgeglichen)."
 else
     dc exec -T db psql -U haben -d haben -v ON_ERROR_STOP=1 \\
         -c "CREATE ROLE haben_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${app_pw}';"
@@ -1327,6 +1329,13 @@ save_self() {
     return 0
 }
 
+ct_is_haben() {
+    local id="$1" host desc
+    host=$(pct config "$id" 2>/dev/null | awk -F': ' '$1=="hostname"{print $2}' || true)
+    desc=$(pct config "$id" 2>/dev/null | awk -F': ' '$1=="description"{print $2}' || true)
+    [[ "$host" == "$CT_HOSTNAME" || "$desc" == *Haben* ]]
+}
+
 # ── Haupt-Installation ──────────────────────────────────────────────────────
 install_haben() {
     require_root
@@ -1339,16 +1348,31 @@ install_haben() {
     [[ "$CT_ID" =~ ^[0-9]+$ ]] || die "CTID muss numerisch sein."
     ((CT_ID >= 100)) || die "CTID muss ≥ 100 sein."
 
-    # Idempotenz: existierender Container → Update anbieten
+    # Idempotenz: existierender Container → Update anbieten bzw. unvollständige
+    # Installation fortsetzen (z. B. wenn SSH/Netz während der Installation abbrach)
+    local resume=0
     if pct status "$CT_ID" &>/dev/null; then
-        msg="Container ${CT_ID} existiert bereits."
-        warn "$msg"
-        if ask_yes_no "Update von ${APP_NAME} in ${CT_ID} durchführen?" y; then
-            update_haben
+        if ! ct_is_haben "$CT_ID"; then
+            die "Container ${CT_ID} existiert bereits und gehört nicht zu ${APP_NAME} (Hostname/Beschreibung passt nicht). Bitte eine freie CT-ID mit --id wählen."
+        fi
+        ensure_ct_running "$CT_ID"
+        if pct exec "$CT_ID" -- bash -c "test -f '${APP_DIR}/.env' && test -f '${APP_DIR}/compose.yml'" 2>/dev/null; then
+            msg="Container ${CT_ID} existiert bereits."
+            warn "$msg"
+            if ask_yes_no "Update von ${APP_NAME} in ${CT_ID} durchführen?" y; then
+                update_haben
+                return 0
+            fi
+            info "Kein Update gewünscht – beende."
             return 0
         fi
-        info "Kein Update gewünscht – beende."
-        return 0
+        warn "Container ${CT_ID} existiert, die Installation ist aber unvollständig (ohne ${APP_DIR}/.env)."
+        if ask_yes_no "Installation im vorhandenen Container fortsetzen?" y; then
+            resume=1
+        else
+            info "Abgebrochen – nichts geändert."
+            return 0
+        fi
     fi
 
     TMP_DIR=$(mktemp -d /tmp/haben-installer.XXXXXX)
@@ -1360,10 +1384,17 @@ install_haben() {
     download_release_files "$TMP_DIR" "$RESOLVED_TAG"
 
     generate_secrets
-    select_storage
-    select_template
-    create_container
-    wait_for_container
+    if ((resume == 1)); then
+        info "Setze unvollständige Installation in CT ${CT_ID} fort ..."
+        wait_for_container
+        load_ct_config
+    else
+        select_storage
+        select_template
+        create_container
+        wait_for_container
+        load_ct_config
+    fi
     CT_IP_RESOLVED=$(get_ct_ip "$CT_ID")
     [[ -n "$CT_IP_RESOLVED" ]] || die "Konnte die IP des Containers nicht ermitteln."
     ok "Container-IP: ${CT_IP_RESOLVED}"
