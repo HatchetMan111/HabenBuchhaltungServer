@@ -1113,7 +1113,10 @@ wait_for_health() {
 start_stack() {
     header "Stack starten"
     info "Starte Datenbank und warte auf Health ..."
-    compose_ct "up -d --wait db" || die "Datenbank startet nicht (docker compose up -d --wait db)."
+    if ! compose_ct "up -d --wait db > /var/log/haben-db-start.log 2>&1"; then
+        pct exec "$CT_ID" -- tail -n 20 /var/log/haben-db-start.log 2>/dev/null | sed 's/^/    /' || true
+        die "Datenbank startet nicht (docker compose up -d --wait db)."
+    fi
     ok "PostgreSQL bereit"
 
     info "Lege getrennte Datenbankrolle haben_app an ..."
@@ -1356,7 +1359,7 @@ install_haben() {
             die "Container ${CT_ID} existiert bereits und gehört nicht zu ${APP_NAME} (Hostname/Beschreibung passt nicht). Bitte eine freie CT-ID mit --id wählen."
         fi
         ensure_ct_running "$CT_ID"
-        if pct exec "$CT_ID" -- bash -c "test -f '${APP_DIR}/.env' && test -f '${APP_DIR}/compose.yml'" 2>/dev/null; then
+        if pct exec "$CT_ID" -- bash -c "test -f '${APP_DIR}/.env' && test -f '${APP_DIR}/compose.yml' && cd '${APP_DIR}' && [ -n \"\$(docker compose -f compose.yml -f compose.override.yml ps -aq app 2>/dev/null)\" ]" 2>/dev/null; then
             msg="Container ${CT_ID} existiert bereits."
             warn "$msg"
             if ask_yes_no "Update von ${APP_NAME} in ${CT_ID} durchführen?" y; then
