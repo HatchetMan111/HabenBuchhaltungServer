@@ -179,8 +179,9 @@ Dateien im Container:
 ## Nach der Installation
 
 1. Im Browser die ausgegebene URL öffnen → **Erster Aufruf `/setup`** →
-   Einrichtungscode eingeben (steht in der Summary und in
-   `/root/haben-zugaenge.txt` auf dem Host).
+   Einrichtungscode eingeben. Der Code wird am Ende der Installation **und**
+   im `--status` als „Einrichtungscode“ angezeigt und steht in
+   `/root/haben-zugaenge.txt` auf dem Host; er gilt bis zum Anlegen des ersten Kontos.
 2. Konto anlegen (E-Mail + Passwort ≥ 12 Zeichen), Firmendaten, Nummernkreis
    und optional ELSTER einrichten – siehe Upstream-Doku
    [Erste Schritte](https://haben.app/einrichtung.html).

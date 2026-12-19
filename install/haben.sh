@@ -1271,7 +1271,7 @@ summary() { # <url> [action-label]
     ok "${APP_NAME} – ${label} abgeschlossen."
     printf '  URL       : %b%s%b\n' "$GREEN" "$url" "$NC"
     printf '  Modus     : %s\n' "$MODE"
-    printf '  Setup-Code: %b%s%b (für den ersten Aufruf /setup)\n' "$BOLD" "$SETUP_CODE" "$NC"
+    printf '  Einrichtungscode: %b%s%b (für den ersten Aufruf %s/setup)\n' "$BOLD" "$SETUP_CODE" "$NC" "$url"
     printf '  Hostname  : %s\n' "$CT_HOSTNAME"
     printf '  CTID      : %s\n' "$CT_ID"
     printf '  IP        : %s\n' "$CT_IP_RESOLVED"
@@ -1294,6 +1294,12 @@ summary() { # <url> [action-label]
         info "oder ERIC_AUTO_INSTALL=ja in /opt/haben/.env setzen und App neu starten (Zustimmung zu ELSTER-Bedingungen)."
     fi
     info "Backup: restic täglich 03:15 im Volume; für den Ernstfall RESTIC_REPOSITORY auf ein zweites System setzen (Haben-Doku)."
+    printf '\n'
+    printf '  ────────────────────────────────────────────────────────────\n'
+    printf '   Erster Aufruf: %s/setup\n' "$url"
+    printf '   Einrichtungscode: %b%s%b\n' "$BOLD" "$SETUP_CODE" "$NC"
+    printf '   (gilt bis zum Anlegen des ersten Kontos; auch in %s)\n' "$CRED_FILE"
+    printf '  ────────────────────────────────────────────────────────────\n'
 }
 
 save_self() {
@@ -1525,7 +1531,7 @@ status_haben() {
     printf '  Modus     : %s\n' "$mode"
     printf '  Version   : %s\n' "$version"
     printf '  URL       : %s\n' "$url"
-    printf '  Setup-Code: %s\n' "${setup_code:-<nicht gesetzt>}"
+    printf '  Einrichtungscode: %s\n' "${setup_code:-<nicht gesetzt>}"
     printf '  Ressourcen: %s\n' "$(pct config "$CT_ID" 2>/dev/null | awk -F': ' '/^cores:|^memory:|^rootfs:/ {printf "%s=%s ", $1, $2}' || true)"
 
     local rc=0
