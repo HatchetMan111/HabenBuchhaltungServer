@@ -371,7 +371,7 @@ echo "systemctl $*" >> "$HS/systemctl.log"
 case "${1:-}" in
     enable) exit 0 ;;
     daemon-reload) exit 0 ;;
-    start) touch "$HS/haben_active" "$HS/container_app_exists" "$HS/container_backup_exists" "$HS/container_caddy_exists"; exit 0 ;;
+    start|restart) touch "$HS/haben_active" "$HS/container_app_exists" "$HS/container_backup_exists" "$HS/container_caddy_exists"; exit 0 ;;
     stop) rm -f "$HS/haben_active"; exit 0 ;;
     is-active)
         if [[ "$*" == *"--quiet"* ]]; then
@@ -621,7 +621,7 @@ assert_fcontains "$MK/etc/systemd/system/haben.service" "docker compose --projec
 assert_calls 1 "up -d --wait db" docker.log
 assert_calls 1 "CREATE ROLE haben_app" docker.log
 assert_calls 1 "pull" docker.log
-assert_calls 1 "systemctl start haben.service" systemctl.log
+assert_calls 1 "systemctl restart haben.service" systemctl.log
 assert_calls 1 "systemctl enable haben.service" systemctl.log
 assert_calls 1 "/api/health" curl_calls.log
 assert_file "$MK/root/haben-zugaenge.txt"

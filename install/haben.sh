@@ -1161,8 +1161,8 @@ start_stack() {
     ok "Images geladen"
 
     info "Starte Stack über systemd (haben.service) ..."
-    if ! pct exec "$CT_ID" -- systemctl start haben.service; then
-        err "systemctl start haben.service fehlgeschlagen."
+    if ! pct exec "$CT_ID" -- systemctl restart haben.service; then
+        err "systemctl restart haben.service fehlgeschlagen."
         return 1
     fi
     pct exec "$CT_ID" -- systemctl is-active --quiet haben.service || die "haben.service ist nicht aktiv."
