@@ -280,25 +280,27 @@ und die Images in `compose.override.yml` pinnen (`tristanteu/haben:x.y.z` usw.).
   - **Frischer CT 120** auf ProxSmartHome (`10.120.1.11`, PVE 9.1.1), Hostname
     `haben`, Debian 13, 2 vCPU / 4096 MB / 20 GB, `features: nesting=1,keyctl=1`,
     `onboot: 1`, unprivileged.
-  - Interaktiver Lauf mit den Defaults (Enter für CT-ID, CPU, RAM, Disk, LAN,
-    Port, DHCP, unprivileged, Passwort) legte CT 120 an, installierte Docker und
-    startete die Installation. Wegen hoher Host-Last riss mein SSH-Timeout den
-    Test ab; der **zweite Aufruf desselben One-Liners** erkannte die
-    unvollständige Installation automatisch, setzte sie fort (vorhandene Secrets
-    inkl. DB-Passwort blieben erhalten, `ALTER ROLE`-Abgleich) und lief durch:
-    `Haben – Installation abgeschlossen`, URL **http://10.120.1.46:8797**,
-    `Health-Check: {"status":"pass"}` nach ~6 s.
-  - Dabei gefundene und behobene Bugs: nicht expandiertes `\${app_pw}` im
-    `ALTER ROLE`-SQL, Verwerfen vorhandener Secrets bei Wiederaufnahme,
-    `systemctl start` als No-op bei bereits aktiver Oneshot-Unit (jetzt
-    `systemctl restart`), Zugangsdatei überschrieb fremde CTs (jetzt pro CT-ID).
-  - `systemd`: aktiv und enabled; Container `db`, `app`, `backup` running/healthy;
-    `/setup` HTTP 200, `/login` → 307 auf `/setup`.
-  - **Reboot-Test:** `pct reboot 120` → Health nach ~18 s wieder `pass`,
-    `onboot=1`, systemd `active`, alle Container laufen.
+  - **End-to-End in einem Durchlauf** mit dem veröffentlichten One-Liner
+    (`... --yes`, Defaults, ohne Rückfragen) → **EXIT 0**: CT angelegt, Docker CE
+    + Compose 5.8.1, Upstream v0.19.1, getrennte DB-Rollen (`CREATE ROLE
+    haben_app`), Images, `haben.service`, Health-Check nach ~10 s, Zugangsdaten
+    `/root/haben-zugaenge-120.txt` (0600), Einrichtungscode-Kasten am Ende.
+    URL **http://10.120.1.42:8797**; `/setup` HTTP 200, `/login` → 307 auf
+    `/setup`.
+  - **Reboot-Test:** `pct reboot 120` → Container kommt mit `onboot=1`,
+    systemd `active`/`enabled`, `db`/`app`/`backup` running und Health `pass`
+    wieder hoch.
   - `/root/haben-install.sh` wird vom One-Liner selbst aus GitHub aktualisiert
     (MD5 identisch zum Repo) und `--status --id 120` zeigt CT, Version, URL,
     **Einrichtungscode**, Container, Health und Speicher.
+  - **Abbruch-/Resume-Robustheit** separat live geprüft: Bei einem zuvor durch
+    SSH-Timeout abgebrochenen Lauf erkannte ein zweiter One-Liner-Aufruf den
+    unvollständigen Container, erhielt vorhandene Secrets (DB-Passwort), glich
+    die App-Rolle per `ALTER ROLE` ab und beendete die Installation. Dabei
+    gefundene und behobene Bugs: nicht expandiertes `\${app_pw}` im SQL,
+    Secret-Verlust bei Wiederaufnahme, `systemctl start` als No-op bei aktiver
+    Oneshot-Unit (jetzt `systemctl restart`), Zugangsdatei überschrieb fremde
+    CTs (jetzt pro CT-ID).
 - **Frühere Live-Prüfung (CT 114, `local-lvm`, inzwischen mit Benutzerkonto):**
   Installation `--yes --id 114`, Update mit restic-Backup + **Test-Restore
   bestanden** (218 Tabellen, Kette bis Nr. 44), Reboot-Test inkl. `url-sync.sh`
@@ -321,19 +323,17 @@ und die Images in `compose.override.yml` pinnen (`tristanteu/haben:x.y.z` usw.).
 Log-Auszug (CT 120, gekürzt):
 
 ```
-⚠  Container 120 existiert, die Installation ist aber unvollständig (ohne /opt/haben/.env).
 ✔  Ziel-Release: v0.19.1 (Speicherstadt/haben)
-ℹ  Setze unvollständige Installation in CT 120 fort (vorhandene Secrets bleiben erhalten) ...
 ✔  Docker Compose 5.8.1 (≥ 2.23)
 ✔  PostgreSQL bereit
-ALTER ROLE
-Rolle haben_app existiert bereits (Passwort abgeglichen).
+CREATE ROLE
+Rolle haben_app angelegt.
 ✔  Datenbankrollen getrennt (haben = Eigentümer, haben_app = App)
 ✔  Images geladen
 ✔  systemd-Unit haben.service ist aktiv
 ✔  Container laufen: db, app, backup
-✔  Health-Check: {"status":"pass"} (nach ~6 s)
-✔  Health von außen erreichbar: http://10.120.1.46:8797/api/health
+✔  Health-Check: {"status":"pass"} (nach ~10 s)
+✔  Health von außen erreichbar: http://10.120.1.42:8797/api/health
 ✔  Zugangsdaten gespeichert: /root/haben-zugaenge-120.txt (0600)
 ```
 
