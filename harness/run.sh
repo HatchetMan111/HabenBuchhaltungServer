@@ -371,7 +371,7 @@ echo "systemctl $*" >> "$HS/systemctl.log"
 case "${1:-}" in
     enable) exit 0 ;;
     daemon-reload) exit 0 ;;
-    start) touch "$HS/haben_active"; exit 0 ;;
+    start) touch "$HS/haben_active" "$HS/container_app_exists" "$HS/container_backup_exists" "$HS/container_caddy_exists"; exit 0 ;;
     stop) rm -f "$HS/haben_active"; exit 0 ;;
     is-active)
         if [[ "$*" == *"--quiet"* ]]; then
@@ -419,20 +419,31 @@ if [[ "$joined" == *" pull "* ]]; then
     exit 0
 fi
 if [[ "$joined" == *" ps "* ]]; then
-    if [[ "$joined" == *"--status running -q"* ]]; then
+    if [[ "$joined" == *"--status running -q"* || "$joined" == *" -aq "* ]]; then
         for last in "$@"; do :; done
-        echo "cid-${last:-svc}"
+        [[ -f "$HS/container_${last}_exists" ]] && echo "cid-${last}"
     else
         printf 'NAME        STATUS\nhaben-app   running\n'
     fi
     exit 0
 fi
+if [[ "$joined" == *" up "* ]]; then
+    touch "$HS/container_db_exists"
+    if [[ "$joined" == *"--wait db"* ]]; then :; fi
+    exit 0
+fi
+if [[ "$joined" == *" stop "* || "$joined" == *" down "* ]]; then exit 0; fi
 if [[ "$joined" == *" logs "* ]]; then echo "(mock log)"; exit 0; fi
 if [[ "$joined" == *" backup.sh"* ]]; then
     [[ -f "$HS/backup_fail" ]] && exit 1
     echo "backup ok"; exit 0
 fi
 if [[ "$joined" == *" psql "* || "$joined" == *" createuser "* ]]; then
+    # Unerweiterte Platzhalter im SQL (z. B. ${app_pw}) dürfen nie ankommen
+    if [[ "$joined" == *'${app_pw}'* || "$joined" == *'$app_pw'* ]]; then
+        echo "SQL enthält nicht expandiertes app_pw" >&2
+        exit 1
+    fi
     if [[ "$joined" == *"SELECT 1 FROM pg_roles"* ]]; then
         [[ -f "$HS/role_exists" ]] && echo 1
         exit 0
@@ -441,6 +452,11 @@ if [[ "$joined" == *" psql "* || "$joined" == *" createuser "* ]]; then
         [[ "$joined" == *"PASSWORD '"* ]] || { echo "SQL ohne Passwort" >&2; exit 1; }
         touch "$HS/role_exists"
         echo "CREATE ROLE"
+        exit 0
+    fi
+    if [[ "$joined" == *"ALTER ROLE haben_app"* ]]; then
+        [[ "$joined" == *"PASSWORD '"* ]] || { echo "SQL ohne Passwort" >&2; exit 1; }
+        echo "ALTER ROLE"
         exit 0
     fi
     exit 0
@@ -745,19 +761,38 @@ assert_out "existiert bereits"
 assert_out "Update abgeschlossen"
 assert_no_calls "pct create 132"
 
-t "Unvollständige Installation fortsetzen (kein pct create)"
+t "Unvollständige Installation fortsetzen (Secrets + Rolle bleiben)"
 reset_state
 mkdir -p "$HS/templates"
 touch "$HS/templates/debian-13-standard_13.6-1_amd64.tar.zst"
 HARNESS_STATE="$HS" "$MK/mock-pct" create 140 local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst \
     --hostname haben --cores 2 --memory 4096 --rootfs local-lvm:20 --password x >/dev/null 2>&1
+cat > "$MK/opt/haben/.env" <<'ENVEOF'
+DOMAIN=alt
+DB_PASSWORD=111111111111111111111111111111111111111111111111
+DATABASE_URL=postgres://haben_app:222222222222222222222222222222222222222222222222@db:5432/haben
+MIGRATION_DATABASE_URL=postgres://haben:111111111111111111111111111111111111111111111111@db:5432/haben
+AUTH_SECRET=resume-auth-secret-0123456789012345678901234567
+ENCRYPTION_KEY=resume-encryption-key-0123456789012345678901
+RESTIC_PASSWORD=resume-restic-password-0123456789012345678901
+HABEN_SETUP_CODE=resumecode123456
+ENVEOF
+touch "$HS/role_exists"
 : > "$HS/calls.log"
 run_installer "resume" --yes --id 140
 assert_out "unvollständig"
 assert_out "Setze unvollständige Installation"
+assert_out "vorhandene Secrets bleiben erhalten"
 assert_out "Haben – Installation abgeschlossen"
 assert_no_calls "pct create 140"
 assert_fcontains "$MK/opt/haben/.env" "HABEN_PUBLIC_URL=http://10.120.5.42:8797"
+assert_fcontains "$MK/opt/haben/.env" "DB_PASSWORD=111111111111111111111111111111111111111111111111"
+assert_fcontains "$MK/opt/haben/.env" "DATABASE_URL=postgres://haben_app:222222222222222222222222222222222222222222222222@db:5432/haben"
+assert_fcontains "$MK/opt/haben/.env" "HABEN_SETUP_CODE=resumecode123456"
+assert_fcontains "$MK/root/haben-zugaenge.txt" "resumecode123456"
+assert_calls 1 "ALTER ROLE haben_app" docker.log
+assert_calls 1 "PASSWORD '222222222222222222222222222222222222222222222222'" docker.log
+assert_no_calls "CREATE ROLE haben_app" docker.log
 assert_file "$MK/root/haben-zugaenge.txt"
 
 t "Fremder Container mit gleicher ID wird nicht angefasst"

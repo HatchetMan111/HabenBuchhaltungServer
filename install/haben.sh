@@ -767,6 +767,22 @@ generate_secrets() {
     return 0
 }
 
+load_existing_secrets() {
+    # Für die Fortsetzung einer abgebrochenen Installation: vorhandene Werte aus
+    # /opt/haben/.env übernehmen, damit z. B. das DB-Passwort zum initialisierten
+    # Postgres-Volume passt (POSTGRES_PASSWORD wird nur beim ersten Start gesetzt).
+    local envl
+    envl=$(pct exec "$CT_ID" -- cat "${APP_DIR}/.env" 2>/dev/null || true)
+    [[ -n "$envl" ]] || return 1
+    DB_PASSWORD=$(printf '%s\n' "$envl" | sed -n 's/^DB_PASSWORD=//p' | head -n1 || true)
+    APP_DB_PASSWORD=$(printf '%s\n' "$envl" | sed -n 's|^DATABASE_URL=postgres://haben_app:\([^@]*\)@db:5432/haben$|\1|p' | head -n1 || true)
+    AUTH_SECRET=$(printf '%s\n' "$envl" | sed -n 's/^AUTH_SECRET=//p' | head -n1 || true)
+    ENCRYPTION_KEY=$(printf '%s\n' "$envl" | sed -n 's/^ENCRYPTION_KEY=//p' | head -n1 || true)
+    RESTIC_PASSWORD=$(printf '%s\n' "$envl" | sed -n 's/^RESTIC_PASSWORD=//p' | head -n1 || true)
+    SETUP_CODE=$(printf '%s\n' "$envl" | sed -n 's/^HABEN_SETUP_CODE=//p' | head -n1 || true)
+    return 0
+}
+
 write_env_file() { # <env-example> <ziel> <env-domain> <public-url>
     local src="$1" dst="$2" env_domain="$3" public_url="$4"
     cp "$src" "$dst"
@@ -895,7 +911,7 @@ dc() { docker compose -f compose.yml -f compose.override.yml "\$@"; }
 exists=\$(dc exec -T db psql -U haben -d haben -tAc "SELECT 1 FROM pg_roles WHERE rolname='haben_app'" | tr -d '[:space:]' || true)
 if [[ "\$exists" == "1" ]]; then
     dc exec -T db psql -U haben -d haben -v ON_ERROR_STOP=1 \\
-        -c "ALTER ROLE haben_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '\${app_pw}';"
+        -c "ALTER ROLE haben_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${app_pw}';"
     echo "Rolle haben_app existiert bereits (Passwort abgeglichen)."
 else
     dc exec -T db psql -U haben -d haben -v ON_ERROR_STOP=1 \\
@@ -1386,12 +1402,22 @@ install_haben() {
     ok "Ziel-Release: ${RESOLVED_TAG} (${UPSTREAM_OWNER}/${UPSTREAM_REPO})"
     download_release_files "$TMP_DIR" "$RESOLVED_TAG"
 
-    generate_secrets
     if ((resume == 1)); then
-        info "Setze unvollständige Installation in CT ${CT_ID} fort ..."
+        DB_PASSWORD=""; APP_DB_PASSWORD=""; AUTH_SECRET=""; ENCRYPTION_KEY=""; RESTIC_PASSWORD=""; SETUP_CODE=""
+        load_existing_secrets || true
+        [[ -n "$CT_PASSWORD" ]] || CT_PASSWORD=$(openssl rand -hex 8)
+        printf 'root:%s\n' "$CT_PASSWORD" | pct exec "$CT_ID" -- chpasswd 2>/dev/null || true
+        [[ -n "$DB_PASSWORD" ]] || DB_PASSWORD=$(openssl rand -hex 24)
+        [[ -n "$APP_DB_PASSWORD" ]] || APP_DB_PASSWORD=$(openssl rand -hex 24)
+        [[ -n "$AUTH_SECRET" ]] || AUTH_SECRET=$(openssl rand -base64 32 | tr -d '\n')
+        [[ -n "$ENCRYPTION_KEY" ]] || ENCRYPTION_KEY=$(openssl rand -base64 32 | tr -d '\n')
+        [[ -n "$RESTIC_PASSWORD" ]] || RESTIC_PASSWORD=$(openssl rand -base64 32 | tr -d '\n')
+        [[ -n "$SETUP_CODE" ]] || SETUP_CODE=$(openssl rand -hex 8)
+        info "Setze unvollständige Installation in CT ${CT_ID} fort (vorhandene Secrets bleiben erhalten) ..."
         wait_for_container
         load_ct_config
     else
+        generate_secrets
         select_storage
         select_template
         create_container
