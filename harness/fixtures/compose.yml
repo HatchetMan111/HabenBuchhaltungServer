@@ -1,0 +1,227 @@
+# Haben mit Docker Compose: App, PostgreSQL und Caddy (HTTPS mit automatischem Zertifikat).
+#
+#   mkdir haben && cd haben
+#   RELEASE=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/Speicherstadt/haben/releases/latest)
+#   TAG=${RELEASE##*/}
+#   RAW=https://raw.githubusercontent.com/Speicherstadt/haben/$TAG/deploy
+#   curl -fLO "$RAW/compose.yml"
+#   curl -fLo .env "$RAW/compose.env.example"
+#   # .env ausfüllen: Domain, Datenbank-Passwort, die beiden Schlüssel und das Backup-Passwort
+#   docker compose up -d
+#
+# Backup von Hand, etwa vor einem Update:  docker compose exec backup backup.sh
+#
+# Braucht Docker Compose 2.23 oder neuer (für die eingebettete Caddy-Konfiguration).
+name: haben
+
+# Gemeinsam für das tägliche Backup und das Wiederherstellen (Image aus deploy/backup)
+x-backup: &backup
+  image: tristanteu/haben-backup:latest
+  depends_on:
+    db:
+      condition: service_healthy
+  environment:
+    # Leer, wenn PGPASSFILE es aus einer Datei liest (compose.override.example.yml, „Secrets als Dateien“)
+    PGPASSWORD: ${DB_PASSWORD:-}
+    # Standard: Volume backups auf diesem Host. Besser ein zweites System: sftp:…, s3:…, rest:…
+    RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:-/backups}
+    # Leer, wenn RESTIC_PASSWORD_FILE es aus einer Datei liest (compose.override.example.yml, „Secrets als Dateien“)
+    RESTIC_PASSWORD: ${RESTIC_PASSWORD:-}
+    # Eigener Name je Instanz, wenn mehrere ein Repository teilen
+    BACKUP_HOST: ${BACKUP_HOST:-haben}
+    BACKUP_TIME: ${BACKUP_TIME:-03:15}
+    # Test-Restore nach dem Backup alle so viele Tage, 0 schaltet ihn ab
+    RESTORE_CHECK_DAYS: ${RESTORE_CHECK_DAYS:-7}
+    # Zugangsdaten für ein Repository auf S3, sonst leer
+    AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+    AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    # Region für S3, sonst leer; für Cloudflare R2 auto
+    AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-}
+    # Ziel über rclone (WebDAV, OneDrive, SMB …): RESTIC_REPOSITORY=rclone:<abschnitt>:<pfad>. Die rclone-Konfiguration
+    # liegt als Datei unter /var/lib/haben-backup/rclone.conf, dem Vorgabewert im Image (siehe
+    # docs/installation-backup.md); ein anderer Pfad gehört in RCLONE_CONFIG
+    RCLONE_CONFIG: ${RCLONE_CONFIG:-/var/lib/haben-backup/rclone.conf}
+
+services:
+  db:
+    # postgres mit automatischem Upgrade: Liegt im Volume noch eine ältere Version (etwa von postgres:16),
+    # hebt der Container sie beim Start mit pg_upgrade an (deploy/db)
+    image: tristanteu/haben-db:latest
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: haben
+      POSTGRES_DB: haben
+      # Leer, wenn POSTGRES_PASSWORD_FILE es aus einer Datei liest; fehlt beides, startet nur eine neue Datenbank nicht
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "haben"]
+      interval: 5s
+      retries: 20
+      # Ein Upgrade auf eine neue Major-Version läuft vor dem Start und braucht je nach Größe ein paar Minuten
+      start_period: 10m
+
+  app:
+    image: tristanteu/haben:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # Gehärtet: Dateisystem schreibgeschützt bis auf die Volumes unten und /tmp, keine Capabilities, keine neuen Rechte
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      # Alte .env ohne getrennte Adressen startet weiter mit dem bisherigen Zugang.
+      DATABASE_URL: ${DATABASE_URL:-postgres://haben:${DB_PASSWORD:-}@db:5432/haben}
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:-}
+      # Betriebsart: false lokale Anmeldung, true ausschließlich OpenID Connect mit Rollen aus Gruppen (docs/installation-sso.md)
+      OIDC_ONLY: ${OIDC_ONLY:-false}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_SCOPES: ${OIDC_SCOPES:-}
+      OIDC_DISPLAY_NAME: ${OIDC_DISPLAY_NAME:-}
+      OIDC_GROUPS_CLAIM: ${OIDC_GROUPS_CLAIM:-groups}
+      OIDC_GROUP_INHABER: ${OIDC_GROUP_INHABER:-}
+      OIDC_GROUP_STEUERBERATUNG: ${OIDC_GROUP_STEUERBERATUNG:-}
+      # Nur mit SSO und mehreren Firmen: Adresse des Firmenportals für „Zum Firmenportal“ (statt HABEN_FIRMEN)
+      HABEN_FIRMENPORTAL_URL: ${HABEN_FIRMENPORTAL_URL:-}
+      # Fester Einrichtungscode; leer: Haben erzeugt bei jedem Start einen neuen und schreibt ihn ins Log
+      HABEN_SETUP_CODE: ${HABEN_SETUP_CODE:-}
+      BETTER_AUTH_URL: https://${DOMAIN:?DOMAIN fehlt in .env}
+      # Leer, wenn sie aus Dateien kommen (compose.override.example.yml, „Secrets als Dateien“); fehlt beides, startet die App
+      # nicht und nennt die Variable
+      BETTER_AUTH_SECRET: ${AUTH_SECRET:-}
+      HABEN_ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      ERIC_HOME: ${ERIC_HOME:-}
+      ERIC_AUTO_INSTALL: ${ERIC_AUTO_INSTALL:-}
+      ERIC_SHA256: ${ERIC_SHA256:-}
+      # ELSTER auf arm64: startet den ERiC-Worker emuliert als x86_64 (docs/installation-anbindungen.md, „ELSTER auf arm64“)
+      ERIC_WORKER_COMMAND: ${ERIC_WORKER_COMMAND:-}
+      ELSTER_HERSTELLER_ID: ${ELSTER_HERSTELLER_ID:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Oder ein OpenAI-kompatibler Dienst (z. B. Ollama, OpenRouter); dann geht kein Beleg an Anthropic
+      EXTRACTION_PROVIDER: ${EXTRACTION_PROVIDER:-}
+      EXTRACTION_BASE_URL: ${EXTRACTION_BASE_URL:-}
+      EXTRACTION_MODEL: ${EXTRACTION_MODEL:-}
+      EXTRACTION_API_KEY: ${EXTRACTION_API_KEY:-}
+      EXTRACTION_TIMEOUT_SECONDS: ${EXTRACTION_TIMEOUT_SECONDS:-}
+      EXTRACTION_MAX_PAGES: ${EXTRACTION_MAX_PAGES:-}
+      EXTRACTION_INPUT: ${EXTRACTION_INPUT:-}
+      EXTRACTION_EXTRA_BODY: ${EXTRACTION_EXTRA_BODY:-}
+      LAYOUTS_MAX_COUNT: ${LAYOUTS_MAX_COUNT:-}
+      LAYOUTS_MAX_MB: ${LAYOUTS_MAX_MB:-}
+      LAYOUTS_PACKAGES_URL: ${LAYOUTS_PACKAGES_URL:-}
+      ENABLE_BANKING_APP_ID: ${ENABLE_BANKING_APP_ID:-}
+      ENABLE_BANKING_KEY_FILE: /run/secrets/enablebanking.pem
+      # Kontoabruf über FinTS: eigene Registrierungsnummer der Deutschen Kreditwirtschaft, nur für einen eigenen Build oder
+      # als Ersatz für die Nummer, die das offizielle Image mitbringt (docs/installation-anbindungen.md)
+      FINTS_PRODUKT_ID: ${FINTS_PRODUKT_ID:-}
+      HABEN_CSP: ${HABEN_CSP:-report-only}
+      FILE_CHECK_TIME: ${FILE_CHECK_TIME:-}
+      # Mehrere Firmen: die Instanzen zum Wechseln in der Navigation, „Name|https://adresse“ getrennt durch „;“
+      HABEN_FIRMEN: ${HABEN_FIRMEN:-}
+      # Wer die Instanz für andere betreibt (#949): „Betrieben von …“ und Links unten in der Navigation und auf der Anmeldeseite; nur https
+      HABEN_BETREIBER_DIR: ${HABEN_BETREIBER_DIR:-}
+      HABEN_BETREIBER_NAME: ${HABEN_BETREIBER_NAME:-}
+      HABEN_BETREIBER_SUPPORT_URL: ${HABEN_BETREIBER_SUPPORT_URL:-}
+      HABEN_BETREIBER_IMPRESSUM_URL: ${HABEN_BETREIBER_IMPRESSUM_URL:-}
+      HABEN_BETREIBER_DATENSCHUTZ_URL: ${HABEN_BETREIBER_DATENSCHUTZ_URL:-}
+    volumes:
+      # Belegdateien: gehören ins Backup; Aufbewahrung: Bücher und Aufzeichnungen 10 Jahre, Buchungsbelege 8 Jahre (§ 147 Abs. 3 AO)
+      - belege:/var/lib/haben/belege
+      # Protokolle von ERiC (eric.log), zur Fehlersuche bei der Übermittlung
+      - eric-log:/var/lib/haben/eric-log
+      # ERiC, von Haben heruntergeladen (Einstellungen › ELSTER › ERiC oder ERIC_AUTO_INSTALL=ja)
+      - eric:/var/lib/haben/eric
+      # Die auskommentierten Zeilen hier und bei backup und restore gehören in compose.override.yml (siehe
+      # deploy/compose.override.example.yml), damit sich compose.yml bei Updates neu herunterladen lässt.
+      # Alternativ ERiC von Hand: nach /opt/eric entpacken, ERIC_HOME=/opt/eric in .env
+      # - /opt/eric:/opt/eric:ro
+      # ELSTER auf arm64: x86_64-Laufzeit aus deploy/eric-x86_64/einrichten.sh, ERIC_WORKER_COMMAND in .env
+      # - /opt/haben-x86_64:/opt/haben-x86_64:ro
+      # Automatischer Kontoabruf: privater Schlüssel der Enable-Banking-Anwendung
+      # - ./enablebanking.pem:/run/secrets/enablebanking.pem:ro
+    # KI-Dienst (z. B. Ollama) direkt auf dem Server: unter Linux kennt der Container host.docker.internal nur so
+    # extra_hosts:
+    #   - host.docker.internal:host-gateway
+
+  # Tägliches Backup von Datenbank und Belegen mit restic
+  backup:
+    <<: *backup
+    restart: unless-stopped
+    volumes:
+      - belege:/belege:ro
+      - backups:/backups
+      # Repository über sftp: SSH-Schlüssel einhängen (in compose.override.yml, wie beim Dienst app beschrieben)
+      # - ~/.ssh:/root/.ssh:ro
+    healthcheck:
+      # Ungesund, wenn der letzte Lauf fehlschlug oder seit zwei Tagen keiner durchlief; vor dem ersten Lauf gesund
+      test: ["CMD", "backup-gesund"]
+      interval: 5m
+
+  # Wiederherstellen, startet nicht mit up:  docker compose stop app && docker compose run --rm restore latest
+  restore:
+    <<: *backup
+    profiles: [restore]
+    entrypoint: ["restore.sh"]
+    volumes:
+      - belege:/belege
+      - backups:/backups
+      # - ~/.ssh:/root/.ssh:ro
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      # HTTP/3 (QUIC); ohne fällt der Browser auf HTTP/2 zurück
+      - "443:443/udp"
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - caddy:/data
+
+configs:
+  caddyfile:
+    content: |
+      {
+        # Kein 0-RTT über HTTP/3: Early Data ließen sich wiederholen, und Haben ändert mit einer Anfrage Daten (#1302)
+        servers {
+          0rtt off
+        }
+      }
+
+      ${DOMAIN} {
+        encode zstd gzip
+        header {
+          Strict-Transport-Security "max-age=31536000; includeSubDomains"
+          X-Content-Type-Options nosniff
+          Referrer-Policy same-origin
+          X-Frame-Options SAMEORIGIN
+          X-Robots-Tag "noindex, nofollow"
+        }
+        # Uploads: Teile bis 32 MiB; 50 MB lassen Platz für Formular-Overhead (#1301)
+        request_body {
+          max_size 50MB
+        }
+        reverse_proxy app:3000
+      }
+
+volumes:
+  db:
+  belege:
+  eric-log:
+  eric:
+  caddy:
+  # restic-Repository, wenn RESTIC_REPOSITORY nicht gesetzt ist
+  backups:
