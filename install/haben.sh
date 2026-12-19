@@ -62,7 +62,7 @@ HEALTH_PATH="/api/health"
 MODE_FILE="${APP_DIR}/mode"
 VERSION_FILE="${APP_DIR}/version"
 PORT_FILE="${APP_DIR}/port"
-CRED_FILE="${CRED_FILE:-/root/haben-zugaenge.txt}"
+CRED_FILE="${CRED_FILE:-}"
 
 # Host-/CT-Einstellungen (Defaults per Umgebungsvariable überschreibbar)
 CT_ID="${CT_ID:-${CTID:-}}"            # leer = nächste freie ID
@@ -1254,6 +1254,12 @@ public_url_of_mode() {
     esac
 }
 
+set_cred_file_path() {
+    if [[ -z "${CRED_FILE:-}" ]]; then
+        CRED_FILE="/root/haben-zugaenge-${CT_ID}.txt"
+    fi
+}
+
 save_credentials() {
     local url="$1"
     umask 077
@@ -1366,6 +1372,7 @@ install_haben() {
     fi
     [[ "$CT_ID" =~ ^[0-9]+$ ]] || die "CTID muss numerisch sein."
     ((CT_ID >= 100)) || die "CTID muss ≥ 100 sein."
+    set_cred_file_path
 
     # Idempotenz: existierender Container → Update anbieten bzw. unvollständige
     # Installation fortsetzen (z. B. wenn SSH/Netz während der Installation abbrach)
@@ -1468,6 +1475,7 @@ load_ct_config() {
 update_haben() {
     header "Update ${APP_NAME}"
     resolve_ct_id
+    set_cred_file_path
     pct status "$CT_ID" &>/dev/null || die "Container ${CT_ID} existiert nicht."
     ensure_ct_running "$CT_ID"
     load_ct_config
@@ -1642,6 +1650,7 @@ status_haben() {
 uninstall_haben() {
     header "${APP_NAME} deinstallieren"
     resolve_ct_id
+    set_cred_file_path
     if ! pct status "$CT_ID" &>/dev/null; then
         die "Container ${CT_ID} existiert nicht."
     fi

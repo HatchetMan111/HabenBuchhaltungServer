@@ -44,7 +44,7 @@ bash -c "$(wget --no-cache --no-cookies --header="Cache-Control: no-cache" -qLO 
 ```
 
 > Optionen werden direkt hinter dem schließenden Anführungszeichen angehängt
-> (`... " --id 114 --yes`), alternativ als `$0`-Fallback oder mit `--` davor.
+> (`... " --id 120 --yes`), alternativ als `$0`-Fallback oder mit `--` davor.
 
 ## Was ist Haben?
 
@@ -99,7 +99,7 @@ MCP-Assistenten, Leserolle für Steuerberatung, GoBD-Audit-Log.
 | `--cores <N>` / `--memory <MB>` / `--swap <MB>` | Default: `2` / `4096` / `2048` (RAM min. 2048) |
 | `--bridge <BR>` | Default: `vmbr0` |
 | `--ip <CIDR\|dhcp>` / `--gateway <IP>` | Default: DHCP |
-| `--password <PW>` | Root-Passwort im CT (Default: generiert, landet in `/root/haben-zugaenge.txt`) |
+| `--password <PW>` | Root-Passwort im CT (Default: generiert, landet in `/root/haben-zugaenge-<CTID>.txt`) |
 | `--sshkey <PFAD\|URL>` | Public Key für `/root/.ssh/authorized_keys` |
 | `--privileged` | Privilegierten CT erstellen (nicht empfohlen, nicht nötig) |
 | `--port <PORT>` | App-Port in LAN/Proxy-Modus (Default: `8797`) |
@@ -127,7 +127,7 @@ Umgebungsvariablen (für `--non-interactive`): `CTID`/`CT_ID`, `CPU`/`CT_CORES`,
 | **Default / empfohlen** (normaler Einzelbetrieb) | **2** | **4096 MB** | **20 GB** |
 | größer (viele Belege, großer Umzug, KI-Auslesung) | 2–4 | 4096–6144 MB | 40 GB+ |
 
-Gemessen im Live-Betrieb (frischer CT 114, v0.19.1): **352 MB RAM** im CT,
+Gemessen im Live-Betrieb (CT 120, v0.19.1): **352 MB RAM** im CT,
 davon App ~231 MB, Postgres ~95 MB, Backup ~15 MB; Disk nach Installation
 **3,1 GB** von 20 GB belegt. Upstream empfiehlt für die App ein `mem_limit: 2g`.
 Docker braucht ~1,2 GB für Images; ERiC belegt zusätzlich ~800 MB im Volume
@@ -155,7 +155,8 @@ jährliche Stände im Volume `backups`).
    Stack starten, auf `{"status":"pass"}` unter `/api/health` warten.
 7. **Verifikation:** systemd aktiv, Container laufen (inkl. `caddy` im
    Domain-Modus), Health lokal und von außen, optional HTTPS/DNS-Check,
-   Credentials nach `/root/haben-zugaenge.txt` (0600).
+   Credentials nach `/root/haben-zugaenge-<CTID>.txt` (0600, pro CT getrennt,
+   damit mehrere Instanzen sich nicht überschreiben).
 8. **Update:** Vorab-Backup (`docker compose exec backup backup.sh`), neue
    `compose.yml` + Images, `docker compose up -d`, Health-Check.
    **Deinstall:** `pct stop` + `pct destroy --purge` (löscht auch Belege und
@@ -181,7 +182,9 @@ Dateien im Container:
 1. Im Browser die ausgegebene URL öffnen → **Erster Aufruf `/setup`** →
    Einrichtungscode eingeben. Der Code wird am Ende der Installation **und**
    im `--status` als „Einrichtungscode“ angezeigt und steht in
-   `/root/haben-zugaenge.txt` auf dem Host; er gilt bis zum Anlegen des ersten Kontos.
+   `/root/haben-zugaenge-<CTID>.txt` auf dem Host; er gilt bis zum Anlegen des ersten Kontos.
+   Der Code wird am Ende der Installation in einem hervorgehobenen Kasten sowie
+   bei `--status` unter „Einrichtungscode“ angezeigt.
 2. Konto anlegen (E-Mail + Passwort ≥ 12 Zeichen), Firmendaten, Nummernkreis
    und optional ELSTER einrichten – siehe Upstream-Doku
    [Erste Schritte](https://haben.app/einrichtung.html).
@@ -203,16 +206,16 @@ Dateien im Container:
 
 ```bash
 # Status: Service, Container, Health, Version, URL, Speicher
-bash /root/haben-install.sh --status --id 114     # oder ohne --id per Hostname „haben“
+bash /root/haben-install.sh --status --id 120     # oder ohne --id per Hostname „haben“
 
 # Update: Vorab-Backup, neue compose.yml + Images, Health-Check
-bash /root/haben-install.sh --update --id 114
+bash /root/haben-install.sh --update --id 120
 
 # Update auf festen Release-Tag
-bash /root/haben-install.sh --update --id 114 --version 0.19.1
+bash /root/haben-install.sh --update --id 120 --version 0.19.1
 
-# Deinstallieren (löscht CT 114 inkl. Datenbank, Belegen, lokalem Backup!)
-bash /root/haben-install.sh --uninstall --id 114 --yes
+# Deinstallieren (löscht CT 120 inkl. Datenbank, Belegen, lokalem Backup!)
+bash /root/haben-install.sh --uninstall --id 120 --yes
 ```
 
 Alternativ direkt per One-Liner mit `--update` / `--status` / `--uninstall`.
@@ -236,7 +239,7 @@ und die Images in `compose.override.yml` pinnen (`tristanteu/haben:x.y.z` usw.).
 - DB-App-Rolle ist von der Eigentümerrolle getrennt (`haben_app` ohne
   Superuser/CREATEDB/CREATEROLE) – GoBD-Trigger bleiben auch bei einer
   App-Lücke geschützt.
-- `.env` ist `0600` (root), `/root/haben-zugaenge.txt` ist `0600`.
+- `.env` ist `0600` (root), `/root/haben-zugaenge-<CTID>.txt` ist `0600` (pro CT getrennt).
 - **Port 8797 bzw. 3000 nicht direkt ins Internet freigeben:** dort gibt es kein
   HTTPS; für öffentlichen Betrieb `--domain` oder `--behind-proxy` nutzen.
 - Einrichtung sofort abschließen (bis dahin ist `/setup` mit Einrichtungscode
@@ -259,59 +262,79 @@ und die Images in `compose.override.yml` pinnen (`tristanteu/haben:x.y.z` usw.).
 | PostgreSQL 19 | Major-Upgrade kann beim ersten Start nach Image-Update Minuten dauern | `healthcheck` hat `start_period: 10m`, Installer wartet auf Health |
 | DHCP | `BETTER_AUTH_URL` muss zur aufgerufenen IP passen, sonst Login-/Passkey-Fehler | `url-sync.sh` aktualisiert bei Boot; statische IP empfohlen |
 | Docker-Pull | Fortschrittsausgabe pro Layer ist über SSH sehr langsam | Installer nutzt `docker compose pull --quiet` mit Log unter `/var/log/haben-pull.log` |
+| Storage knapp | Thin-Pool frei < Disk + 4 GB Puffer → Fallback auf `local` (dir) mit Warnung | `--rootfs 16` wählen (passt eher in den Thin-Pool) oder Thin-Pool aufräumen; Host-Root-Disk im Blick behalten |
 | Backup | Lokales Volume liegt im selben CT wie die Daten | `RESTIC_REPOSITORY` extern setzen (SFTP/S3/R2/rest); Keys extern sichern |
 | Beta | Datenmodell/Migrationen ändern sich, kein Rollback | Vor jedem Update Backup (macht `--update`), Release-Tag ggf. pinnen |
 
 ## Tests & Live-Nachweis
 
 - `bash -n install/haben.sh` + `shellcheck -S warning` → sauber.
-- **Mock-Harness:** `bash harness/run.sh` → **183/183 bestanden** (Hilfe/Argumente,
+- **Mock-Harness:** `bash harness/run.sh` → **203/203 bestanden** (Hilfe/Argumente,
   LAN-/Domain-/Proxy-Modus, `.env`-Secrets, Override-Dateien, Rollen-Anlage,
   Update inkl. Backup-Fehler/`--force`/`--version`, Status, Uninstall,
-  Storage-/Template-Wahl, Fehlerkette, API-Fallback). Fixtures sind die echten
-  `deploy/`-Dateien v0.19.1.
-- **Echter Installationslauf** auf ProxSmartHome (`10.120.1.11`, PVE 9.1.1) →
-  **CT 114**, Hostname `haben`, Debian 13, 2 vCPU / 4096 MB / 20 GB (`local-lvm`),
-  `features: nesting=1,keyctl=1`, `onboot: 1`, unprivileged:
-  - Installation per `--yes --id 114` → `Haben – Installation abgeschlossen`,
-    `Health-Check: {"status":"pass"}` nach ~6 s, URL `http://10.120.1.156:8797`.
-  - Datenbankrollen: `haben` (Superuser/Owner) und `haben_app` (`LOGIN` only,
-    kein Superuser/CREATEDB/CREATEROLE).
-  - Zweiter Lauf `--update --id 114 --yes`: restic-Backup mit
-    **Test-Restore bestanden** (218 Tabellen, Kette bis Nr. 44), Pull, Neustart,
-    Health pass.
-  - **Reboot-Test:** `pct reboot 114` → nach ~39 s Health pass, systemd
-    `active`/`enabled`, alle Container `running`, `onboot=1`; absichtlich
-    verfälschte `HABEN_PUBLIC_URL` wurde von `url-sync.sh` beim Boot korrekt
-    auf `http://10.120.1.156:8797` zurückgesetzt (auch im App-Container).
-  - `/setup` liefert HTTP 200; `/login` leitet vor der Ersteinrichtung auf
-    `/setup` um.
-  - **Mobile-Check (Playwright/Chromium, `is_mobile`, `has_touch`, DPR 3):**
-    `/setup`, `/login`, `/` bei **320/360/375/390/414/430 px** → kein
-    horizontaler Overflow (`scrollWidth <= innerWidth`, `scrollX == 0`),
-    alle sichtbaren Inputs **16 px** Schriftgröße, keine überstehenden Elemente.
-    (Upstream setzt kein `overflow-x: clip`/`overscroll-behavior-x: none` auf
-    `<html>`; funktional gab es in keiner Breite Overflow. Das ist Upstream-CSS,
-    nicht Teil dieses Installers.)
+  Storage-/Template-Wahl, Fehlerkette, API-Fallback, **Wiederaufnahme nach
+  Abbruch inkl. Erhalt vorhandener Secrets und `ALTER ROLE`-Passwortabgleich,
+  Schutz fremder CTs**). Fixtures sind die echten `deploy/`-Dateien v0.19.1.
+- **Veröffentlichter GitHub-One-Liner** (`HatchetMan111/HabenBuchhaltungServer`,
+  Raw-URL HTTP 200, Download per `wget --no-cache --no-cookies --header=…`):
+  - **Frischer CT 120** auf ProxSmartHome (`10.120.1.11`, PVE 9.1.1), Hostname
+    `haben`, Debian 13, 2 vCPU / 4096 MB / 20 GB, `features: nesting=1,keyctl=1`,
+    `onboot: 1`, unprivileged.
+  - Interaktiver Lauf mit den Defaults (Enter für CT-ID, CPU, RAM, Disk, LAN,
+    Port, DHCP, unprivileged, Passwort) legte CT 120 an, installierte Docker und
+    startete die Installation. Wegen hoher Host-Last riss mein SSH-Timeout den
+    Test ab; der **zweite Aufruf desselben One-Liners** erkannte die
+    unvollständige Installation automatisch, setzte sie fort (vorhandene Secrets
+    inkl. DB-Passwort blieben erhalten, `ALTER ROLE`-Abgleich) und lief durch:
+    `Haben – Installation abgeschlossen`, URL **http://10.120.1.46:8797**,
+    `Health-Check: {"status":"pass"}` nach ~6 s.
+  - Dabei gefundene und behobene Bugs: nicht expandiertes `\${app_pw}` im
+    `ALTER ROLE`-SQL, Verwerfen vorhandener Secrets bei Wiederaufnahme,
+    `systemctl start` als No-op bei bereits aktiver Oneshot-Unit (jetzt
+    `systemctl restart`), Zugangsdatei überschrieb fremde CTs (jetzt pro CT-ID).
+  - `systemd`: aktiv und enabled; Container `db`, `app`, `backup` running/healthy;
+    `/setup` HTTP 200, `/login` → 307 auf `/setup`.
+  - **Reboot-Test:** `pct reboot 120` → Health nach ~18 s wieder `pass`,
+    `onboot=1`, systemd `active`, alle Container laufen.
+  - `/root/haben-install.sh` wird vom One-Liner selbst aus GitHub aktualisiert
+    (MD5 identisch zum Repo) und `--status --id 120` zeigt CT, Version, URL,
+    **Einrichtungscode**, Container, Health und Speicher.
+- **Frühere Live-Prüfung (CT 114, `local-lvm`, inzwischen mit Benutzerkonto):**
+  Installation `--yes --id 114`, Update mit restic-Backup + **Test-Restore
+  bestanden** (218 Tabellen, Kette bis Nr. 44), Reboot-Test inkl. `url-sync.sh`
+  (absichtlich verfälschte `HABEN_PUBLIC_URL` wurde korrekt zurückgesetzt),
+  getrennte Rollen (`haben` Owner, `haben_app` LOGIN-only), Mobile-Check mit
+  Playwright/Chromium (`is_mobile`, `has_touch`, DPR 3) auf `/setup`, `/login`,
+  `/` bei **320/360/375/390/414/430 px**: kein horizontaler Overflow
+  (`scrollWidth <= innerWidth`, `scrollX == 0`), alle sichtbaren Inputs 16 px,
+  keine überstehenden Elemente. (Upstream setzt kein `overflow-x: clip` /
+  `overscroll-behavior-x: none` auf `<html>`; funktional gab es in keiner Breite
+  Overflow – Upstream-CSS, nicht Teil dieses Installers.)
+- **Storage-Hinweis aus dem Live-Lauf:** Da der Thin-Pool `local-lvm` nur noch
+  ~20,3 GB frei hatte (< 20 GB Disk + 4 GB Puffer), wählte der Installer mit
+  Warnung `local` (dir) und legte die 20-GB-Disk dort an. Auf Hosts mit knappem
+  Thin-Pool ggf. `--rootfs 16` (passt in den Thin-Pool) oder Platz schaffen.
 - Nicht live getestet (Mock/Harness geprüft): Domain-Modus mit echtem
   Let's-Encrypt-Zertifikat (keine öffentliche Test-Domain) und `--eric`
   (300-MB-Download von ELSTER).
 
-Log-Auszug (gekürzt):
+Log-Auszug (CT 120, gekürzt):
 
 ```
-✔  Template: local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst (Debian, amd64)
-✔  Container 114 läuft (Status: running)
-✔  Docker Compose 2.40.3 (≥ 2.23)
+⚠  Container 120 existiert, die Installation ist aber unvollständig (ohne /opt/haben/.env).
+✔  Ziel-Release: v0.19.1 (Speicherstadt/haben)
+ℹ  Setze unvollständige Installation in CT 120 fort (vorhandene Secrets bleiben erhalten) ...
+✔  Docker Compose 5.8.1 (≥ 2.23)
 ✔  PostgreSQL bereit
-CREATE ROLE / Rolle haben_app angelegt.
+ALTER ROLE
+Rolle haben_app existiert bereits (Passwort abgeglichen).
 ✔  Datenbankrollen getrennt (haben = Eigentümer, haben_app = App)
 ✔  Images geladen
 ✔  systemd-Unit haben.service ist aktiv
 ✔  Container laufen: db, app, backup
 ✔  Health-Check: {"status":"pass"} (nach ~6 s)
-✔  Health von außen erreichbar: http://10.120.1.156:8797/api/health
-✔  Zugangsdaten gespeichert: /root/haben-zugaenge.txt (0600)
+✔  Health von außen erreichbar: http://10.120.1.46:8797/api/health
+✔  Zugangsdaten gespeichert: /root/haben-zugaenge-120.txt (0600)
 ```
 
 ## Lizenz
