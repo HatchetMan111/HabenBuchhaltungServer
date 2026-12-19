@@ -1,4 +1,4 @@
-# 🧾 Haben-Proxmox
+# 🧾 HabenBuchhaltungServer
 
 Ein **One-Click-Installer für Proxmox VE (LXC)**, der
 **[Haben](https://github.com/Speicherstadt/haben)** als unprivilegierten
@@ -16,7 +16,7 @@ und DATEV-Export. Open-Source-Alternative zu Lexware Office und sevDesk.
 Auf dem **Proxmox-VE-Host als root** (Proxmox-Shell oder `sudo -i`):
 
 ```bash
-bash -c "$(wget --no-cache --no-cookies --header="Cache-Control: no-cache" -qLO - https://raw.githubusercontent.com/HatchetMan111/Haben-Proxmox/main/install/haben.sh)"
+bash -c "$(wget --no-cache --no-cookies --header="Cache-Control: no-cache" -qLO - https://raw.githubusercontent.com/HatchetMan111/HabenBuchhaltungServer/main/install/haben.sh)"
 ```
 
 Das Script fragt interaktiv nach CT-ID (Vorschlag: nächste freie), CPU, RAM,
@@ -28,19 +28,19 @@ trennen, Stack starten, Health-Check und Zugangsdaten sichern.
 Ohne Rückfragen (Automation):
 
 ```bash
-bash -c "$(wget --no-cache --no-cookies --header="Cache-Control: no-cache" -qLO - https://raw.githubusercontent.com/HatchetMan111/Haben-Proxmox/main/install/haben.sh)" --yes --id 114
+bash -c "$(wget --no-cache --no-cookies --header="Cache-Control: no-cache" -qLO - https://raw.githubusercontent.com/HatchetMan111/HabenBuchhaltungServer/main/install/haben.sh)" --yes --id 114
 ```
 
 Mit Domain (HTTPS über mitgelieferten Caddy, Let's Encrypt):
 
 ```bash
-bash -c "$(wget --no-cache --no-cookies --header="Cache-Control: no-cache" -qLO - https://raw.githubusercontent.com/HatchetMan111/Haben-Proxmox/main/install/haben.sh)" --domain haben.example.de
+bash -c "$(wget --no-cache --no-cookies --header="Cache-Control: no-cache" -qLO - https://raw.githubusercontent.com/HatchetMan111/HabenBuchhaltungServer/main/install/haben.sh)" --domain haben.example.de
 ```
 
 Hinter einem vorhandenen Reverse Proxy (Caddy deaktiviert, App auf Port 8797):
 
 ```bash
-bash -c "$(wget --no-cache --no-cookies --header="Cache-Control: no-cache" -qLO - https://raw.githubusercontent.com/HatchetMan111/Haben-Proxmox/main/install/haben.sh)" --behind-proxy --url https://haben.example.de
+bash -c "$(wget --no-cache --no-cookies --header="Cache-Control: no-cache" -qLO - https://raw.githubusercontent.com/HatchetMan111/HabenBuchhaltungServer/main/install/haben.sh)" --behind-proxy --url https://haben.example.de
 ```
 
 > Optionen werden direkt hinter dem schließenden Anführungszeichen angehängt

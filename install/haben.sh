@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  🧾 Haben – One-Click-Installer (Proxmox VE, LXC)
-#  https://github.com/HatchetMan111/Haben-Proxmox
+#  https://github.com/HatchetMan111/HabenBuchhaltungServer
 #
 #  Installiert Haben (https://github.com/Speicherstadt/haben, AGPL-3.0) als
 #  unprivilegierten LXC-Container: selbst gehostete Buchhaltung für
@@ -31,7 +31,7 @@
 #      oder später unter Einstellungen › ELSTER › ERiC herunterladen.
 #
 #  Installation (auf dem Proxmox-Host als root):
-#    bash -c "$(wget --no-cache --no-cookies --header="Cache-Control: no-cache" -qLO - https://raw.githubusercontent.com/HatchetMan111/Haben-Proxmox/main/install/haben.sh)"
+#    bash -c "$(wget --no-cache --no-cookies --header="Cache-Control: no-cache" -qLO - https://raw.githubusercontent.com/HatchetMan111/HabenBuchhaltungServer/main/install/haben.sh)"
 #
 #  Mit Optionen (direkt hinter dem schließenden Anführungszeichen):
 #    ... " --id 113 --domain haben.example.de
@@ -109,7 +109,7 @@ SELF_PATH=""
 
 # Der fertige Einzeiler für Hinweise/Fehlerausgaben – exakt kopierbar.
 # shellcheck disable=SC2016  # Absicht: Literal, das zum Ausgeben gedacht ist
-ONE_LINER='bash -c "$(wget --no-cache --no-cookies --header="Cache-Control: no-cache" -qLO - https://raw.githubusercontent.com/HatchetMan111/Haben-Proxmox/main/install/haben.sh)"'
+ONE_LINER='bash -c "$(wget --no-cache --no-cookies --header="Cache-Control: no-cache" -qLO - https://raw.githubusercontent.com/HatchetMan111/HabenBuchhaltungServer/main/install/haben.sh)"'
 
 # ── Farben & Logging ───────────────────────────────────────────────────────
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
@@ -176,7 +176,7 @@ fi
 # ── Hilfe ──────────────────────────────────────────────────────────────────
 print_help() {
     cat <<EOF
-${APP_NAME}-Proxmox-Installer v${INSTALLER_VERSION} (Proxmox VE, LXC)
+HabenBuchhaltungServer-Installer v${INSTALLER_VERSION} (Proxmox VE, LXC)
 
 Installiert ${APP_NAME} (${UPSTREAM_OWNER}/${UPSTREAM_REPO}, ${UPSTREAM_LICENSE}) als
 unprivilegierten LXC-Container mit Docker Compose. Standard: LAN-Modus
@@ -224,7 +224,7 @@ Umgebungsvariablen (für --non-interactive):
   PORT DOMAIN BEHIND_PROXY PUBLIC_URL ERIC_AUTO UNPRIV
 
 Beispiele:
-  bash -c "\$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/Haben-Proxmox/main/install/haben.sh)"
+  bash -c "\$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/HabenBuchhaltungServer/main/install/haben.sh)"
   bash -c "\$(wget -qLO - …)" --domain haben.example.de --id 113
   bash -c "\$(wget -qLO - …)" --behind-proxy --url https://haben.example.de
   bash -c "\$(wget -qLO - …)" --ip 10.120.1.60/24 --gateway 10.120.1.1 --yes
@@ -794,7 +794,7 @@ write_override_file() { # <ziel> <mode> <port> [public-url]
     case "$mode" in
         domain)
             cat > "$dst" <<EOF
-# Generiert von Haben-Proxmox Installer v${INSTALLER_VERSION} (Modus: domain)
+# Generiert von HabenBuchhaltungServer Installer v${INSTALLER_VERSION} (Modus: domain)
 # Caddy läuft mit Let's Encrypt auf Port 80/443. Die App ist zusätzlich nur
 # lokal im Container auf 127.0.0.1:${port} erreichbar (Health-Check).
 services:
@@ -805,7 +805,7 @@ EOF
             ;;
         proxy)
             cat > "$dst" <<EOF
-# Generiert von Haben-Proxmox Installer v${INSTALLER_VERSION} (Modus: proxy)
+# Generiert von HabenBuchhaltungServer Installer v${INSTALLER_VERSION} (Modus: proxy)
 # Kein mitgelieferter Caddy: ein externer Reverse Proxy leitet ${public_url}
 # an http://<CT-IP>:${port}/ weiter (X-Forwarded-For setzen, 50 MB Uploads).
 services:
@@ -820,7 +820,7 @@ EOF
             ;;
         *)
             cat > "$dst" <<EOF
-# Generiert von Haben-Proxmox Installer v${INSTALLER_VERSION} (Modus: lan)
+# Generiert von HabenBuchhaltungServer Installer v${INSTALLER_VERSION} (Modus: lan)
 # Kein HTTPS/keine Passkeys: Haben läuft direkt auf http://<CT-IP>:${port}
 # (Passwort-Anmeldung). url-sync.sh hält HABEN_PUBLIC_URL bei DHCP-Wechsel aktuell.
 services:
@@ -841,7 +841,7 @@ write_url_sync_script() { # <ziel> <port>
     local dst="$1" port="$2"
     cat > "$dst" <<EOF
 #!/usr/bin/env bash
-# Hält HABEN_PUBLIC_URL im LAN-Modus bei DHCP-Wechsel aktuell (von Haben-Proxmox).
+# Hält HABEN_PUBLIC_URL im LAN-Modus bei DHCP-Wechsel aktuell (von HabenBuchhaltungServer).
 set -Eeuo pipefail
 APP_DIR="${APP_DIR}"
 MODE_FILE="${MODE_FILE}"
@@ -963,7 +963,7 @@ create_container() {
         --onboot 1
         --start 1
         --password "$CT_PASSWORD"
-        --description "${APP_NAME} – ${UPSTREAM_OWNER}/${UPSTREAM_REPO} (${UPSTREAM_LICENSE}), Haben-Proxmox Installer v${INSTALLER_VERSION}"
+        --description "${APP_NAME} – ${UPSTREAM_OWNER}/${UPSTREAM_REPO} (${UPSTREAM_LICENSE}), HabenBuchhaltungServer Installer v${INSTALLER_VERSION}"
     )
     if [[ -n "$CT_SSHKEY" ]]; then
         if [[ "$CT_SSHKEY" == http://* || "$CT_SSHKEY" == https://* ]]; then
@@ -1315,7 +1315,7 @@ save_self() {
     if [[ -f "$0" && "$0" == *.sh ]]; then
         cp "$0" "$tmp" 2>/dev/null || return 0
     else
-        curl -fsSL --max-time 15 "https://raw.githubusercontent.com/HatchetMan111/Haben-Proxmox/main/install/haben.sh" -o "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
+        curl -fsSL --max-time 15 "https://raw.githubusercontent.com/HatchetMan111/HabenBuchhaltungServer/main/install/haben.sh" -o "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
     fi
     if [[ -s "$tmp" ]] && head -n1 "$tmp" 2>/dev/null | grep -q '^#!'; then
         mv "$tmp" "$dst"

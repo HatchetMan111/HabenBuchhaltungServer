@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  🧪 Haben-Proxmox – Mock-Harness
+#  🧪 HabenBuchhaltungServer – Mock-Harness
 #  Testet install/haben.sh End-to-End gegen gemockte Proxmox-/Container-
 #  Umgebung:
 #   - `unshare -rm` mappt den Harness-User auf root (EUID-Prüfung des Scripts)
@@ -504,14 +504,14 @@ run_installer() {
 }
 
 # ══════════════════════════════════════════════════════════════════════════
-echo "🧪 Haben-Proxmox Mock-Harness"
+echo "🧪 HabenBuchhaltungServer Mock-Harness"
 echo "   Installer: $SCRIPT"
 echo
 
 # ── 1. Hilfe / Argumente ────────────────────────────────────────────────────
 t "Hilfe"
 run_installer "help" --help
-assert_out "Haben-Proxmox-Installer"
+assert_out "HabenBuchhaltungServer-Installer"
 assert_out "--behind-proxy"
 assert_out "--non-interactive"
 
